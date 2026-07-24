@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../context/AuthContext";
+import AuthLayout from "../components/AuthLayout";
 
 export default function Register() {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -15,64 +17,97 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setLoading(true);
     try {
       const { data } = await api.post("/auth/register", form);
       login(data);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Register failed");
+      setError(err.response?.data?.message || "Couldn't create your account.");
+    } finally {
+      setLoading(false);
     }
   };
 
+  const strong = form.password.length >= 8;
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-900">
-      <div className="w-full max-w-md bg-slate-800 p-8 rounded-2xl shadow-lg">
-        <h1 className="text-2xl font-semibold text-white mb-6">
-          Create your account
-        </h1>
+    <AuthLayout
+      title="Create your account"
+      subtitle="Start tracking your net worth in under a minute."
+    >
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {error && (
-          <p className="mb-4 text-sm text-red-400 bg-red-950/40 px-3 py-2 rounded">
+          <p className="rounded-xl border border-neg/30 bg-neg/10 px-3.5 py-2.5 text-sm text-neg">
             {error}
           </p>
         )}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="label" htmlFor="name">
+            Full name
+          </label>
           <input
-            className="w-full px-3 py-2 rounded bg-slate-700 text-white outline-none"
-            placeholder="Name"
+            id="name"
+            className="field"
+            placeholder="Alex Sharma"
             name="name"
+            autoComplete="name"
             value={form.name}
             onChange={handleChange}
+            required
           />
+        </div>
+        <div>
+          <label className="label" htmlFor="email">
+            Email address
+          </label>
           <input
-            className="w-full px-3 py-2 rounded bg-slate-700 text-white outline-none"
-            placeholder="Email"
+            id="email"
+            className="field"
+            placeholder="you@example.com"
             name="email"
             type="email"
+            autoComplete="email"
             value={form.email}
             onChange={handleChange}
+            required
           />
+        </div>
+        <div>
+          <label className="label" htmlFor="password">
+            Password
+          </label>
           <input
-            className="w-full px-3 py-2 rounded bg-slate-700 text-white outline-none"
-            placeholder="Password"
+            id="password"
+            className="field"
+            placeholder="At least 8 characters"
             name="password"
             type="password"
+            autoComplete="new-password"
             value={form.password}
             onChange={handleChange}
+            required
           />
-          <button
-            className="w-full py-2 rounded bg-emerald-500 hover:bg-emerald-600 text-white font-semibold"
-            type="submit"
-          >
-            Register
-          </button>
-        </form>
-        <p className="mt-4 text-sm text-slate-300">
-          Already have an account?{" "}
-          <Link className="text-emerald-400" to="/login">
-            Login
-          </Link>
-        </p>
-      </div>
-    </div>
+          {form.password.length > 0 && (
+            <p
+              className={`mt-1.5 text-xs ${
+                strong ? "text-pos" : "text-muted"
+              }`}
+            >
+              {strong ? "Looks good." : "Use 8 or more characters."}
+            </p>
+          )}
+        </div>
+        <button className="btn-primary w-full" type="submit" disabled={loading}>
+          {loading ? "Creating account…" : "Create account"}
+        </button>
+      </form>
+      <p className="mt-6 text-center text-sm text-muted">
+        Already have an account?{" "}
+        <Link className="font-semibold text-brand hover:underline" to="/login">
+          Sign in
+        </Link>
+      </p>
+    </AuthLayout>
   );
 }

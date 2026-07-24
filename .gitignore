@@ -2,5 +2,6 @@ backend/node_modules/
 frontend/node_modules/
 backend/.env
 backend/.env.example
+backend/.mongo-data/
 dist/
 .DS_Store

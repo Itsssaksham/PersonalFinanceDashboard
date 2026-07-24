@@ -89,6 +89,46 @@ router.post("/holdings", protect, async (req, res) => {
   res.json(holding);
 });
 
+// DELETE /api/finance/holdings/:id
+router.delete("/holdings/:id", protect, async (req, res) => {
+  const holding = await Holding.findOneAndDelete({
+    _id: req.params.id,
+    user: req.user._id,
+  });
+
+  if (!holding) {
+    return res.status(404).json({ message: "Holding not found" });
+  }
+
+  res.json({ message: "Holding deleted" });
+});
+
+// POST /api/finance/holdings/refresh  (refresh latest prices for this user)
+router.post("/holdings/refresh", protect, async (req, res) => {
+  const holdings = await Holding.find({ user: req.user._id });
+
+  await Promise.all(
+    holdings.map(async (h) => {
+      try {
+        const latestPrice =
+          h.type === "stock"
+            ? await getStockPrice(h.symbol)
+            : await getCryptoPrice(h.symbol);
+        // Keep the previous price if the provider returns 0 (rate limit / bad symbol).
+        if (latestPrice > 0) {
+          h.latestPrice = latestPrice;
+          await h.save();
+        }
+      } catch (err) {
+        console.error("Refresh failed for", h.symbol, err.message);
+      }
+    })
+  );
+
+  const updated = await Holding.find({ user: req.user._id });
+  res.json(updated);
+});
+
 // =============== DASHBOARD SUMMARY ===============
 
 // GET /api/finance/summary

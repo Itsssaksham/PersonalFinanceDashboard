@@ -1,312 +1,227 @@
-// frontend/src/pages/Dashboard.jsx
-import { useEffect, useState } from "react";
-import { api } from "../api";
+import { useEffect, useState, useCallback } from "react";
+import { api, downloadWithAuth } from "../api";
+import { useAuth } from "../context/AuthContext";
 import Navbar from "../components/Navbar";
-import NetWorthCard from "../components/NetWorthCard";
+import StatCards from "../components/StatCards";
 import ExpenseChart from "../components/ExpenseChart";
+import CashFlowChart from "../components/CashFlowChart";
 import PortfolioTable from "../components/PortfolioTable";
+import TransactionsTable from "../components/TransactionsTable";
+import TransactionForm from "../components/TransactionForm";
+import HoldingForm from "../components/HoldingForm";
+import Modal from "../components/Modal";
+import Toast from "../components/Toast";
+import { DashboardSkeleton } from "../components/States";
+
+const EMPTY_SUMMARY = {
+  netWorth: 0,
+  netCash: 0,
+  portfolioValue: 0,
+  totalIncome: 0,
+  totalExpense: 0,
+  expenseByCategory: {},
+  holdings: [],
+  transactions: [],
+};
 
 export default function Dashboard() {
+  const { user } = useAuth();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  // include id field for edit mode
-  const [txForm, setTxForm] = useState({
-    type: "expense",
-    category: "Food",
-    amount: "",
-    date: "",
-    note: "",
-    id: null,
-  });
+  const [txModal, setTxModal] = useState({ open: false, initial: null });
+  const [holdingModal, setHoldingModal] = useState(false);
 
-  const [holdingForm, setHoldingForm] = useState({
-    symbol: "",
-    type: "stock",
-    quantity: "",
-    avgBuyPrice: "",
-  });
+  const notify = (message, tone = "error") => setToast({ message, tone });
 
-  const fetchSummary = async () => {
-    setLoading(true);
-    const { data } = await api.get("/finance/summary");
-    setSummary(data);
-    setLoading(false);
-  };
+  const fetchSummary = useCallback(async ({ silent } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const { data } = await api.get("/finance/summary");
+      setSummary(data);
+    } catch (err) {
+      if (err?.response?.status !== 401) {
+        setSummary(EMPTY_SUMMARY);
+        notify("Couldn't reach the server. Showing an empty dashboard.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchSummary();
-  }, []);
+  }, [fetchSummary]);
 
-  const handleTxChange = (e) =>
-    setTxForm({ ...txForm, [e.target.name]: e.target.value });
-
-  const handleHoldingChange = (e) =>
-    setHoldingForm({ ...holdingForm, [e.target.name]: e.target.value });
-
-  // ADD + EDIT transaction
-  const addTransaction = async (e) => {
-    e.preventDefault();
-
-    // EDIT mode (txForm.id not null)
-    if (txForm.id) {
-      await api.put(`/finance/transactions/${txForm.id}`, {
-        type: txForm.type,
-        category: txForm.category,
-        amount: Number(txForm.amount),
-        date: txForm.date,
-        note: txForm.note,
-      });
-
-      // reset form
-      setTxForm({
-        type: "expense",
-        category: "Food",
-        amount: "",
-        date: "",
-        note: "",
-        id: null,
-      });
-
-      fetchSummary();
-      return;
+  const saveTransaction = async (payload) => {
+    setBusy(true);
+    try {
+      if (payload.id) {
+        await api.put(`/finance/transactions/${payload.id}`, payload);
+        notify("Transaction updated.", "success");
+      } else {
+        await api.post("/finance/transactions", payload);
+        notify("Transaction added.", "success");
+      }
+      setTxModal({ open: false, initial: null });
+      await fetchSummary({ silent: true });
+    } catch {
+      notify("Couldn't save the transaction.");
+    } finally {
+      setBusy(false);
     }
-
-    // ADD mode
-    await api.post("/finance/transactions", {
-      type: txForm.type,
-      category: txForm.category,
-      amount: Number(txForm.amount),
-      date: txForm.date || new Date(),
-      note: txForm.note,
-    });
-
-    setTxForm({
-      type: "expense",
-      category: "Food",
-      amount: "",
-      date: "",
-      note: "",
-      id: null,
-    });
-
-    fetchSummary();
   };
 
-  // DELETE transaction
   const deleteTransaction = async (id) => {
-    await api.delete(`/finance/transactions/${id}`);
-    fetchSummary();
+    try {
+      await api.delete(`/finance/transactions/${id}`);
+      await fetchSummary({ silent: true });
+      notify("Transaction deleted.", "success");
+    } catch {
+      notify("Couldn't delete the transaction.");
+    }
   };
 
-  // CLICK "Edit" → prefill form
-  const handleEdit = (t) => {
-    setTxForm({
-      type: t.type,
-      category: t.category,
-      amount: t.amount,
-      date: t.date ? t.date.slice(0, 10) : "",
-      note: t.note || "",
-      id: t._id,
+  const editTransaction = (t) =>
+    setTxModal({
+      open: true,
+      initial: {
+        type: t.type,
+        category: t.category,
+        amount: t.amount,
+        date: t.date ? t.date.slice(0, 10) : "",
+        note: t.note || "",
+        id: t._id,
+      },
     });
+
+  const addHolding = async (payload) => {
+    setBusy(true);
+    try {
+      await api.post("/finance/holdings", payload);
+      setHoldingModal(false);
+      await fetchSummary({ silent: true });
+      notify("Holding added.", "success");
+    } catch {
+      notify("Couldn't add the holding.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const addHolding = async (e) => {
-    e.preventDefault();
-    await api.post("/finance/holdings", {
-      ...holdingForm,
-      quantity: Number(holdingForm.quantity),
-      avgBuyPrice: Number(holdingForm.avgBuyPrice),
-    });
-    setHoldingForm({
-      symbol: "",
-      type: "stock",
-      quantity: "",
-      avgBuyPrice: "",
-    });
-    fetchSummary();
+  const deleteHolding = async (id) => {
+    try {
+      await api.delete(`/finance/holdings/${id}`);
+      await fetchSummary({ silent: true });
+      notify("Holding removed.", "success");
+    } catch {
+      notify("Couldn't remove the holding.");
+    }
   };
 
-  const exportCSV = () => {
-    window.location.href = "http://localhost:5000/api/export/transactions";
+  const refreshPrices = async () => {
+    setRefreshing(true);
+    try {
+      await api.post("/finance/holdings/refresh");
+      await fetchSummary({ silent: true });
+      notify("Prices updated.", "success");
+    } catch {
+      notify("Couldn't refresh prices right now.");
+    } finally {
+      setRefreshing(false);
+    }
   };
+
+  const exportCSV = async () => {
+    setExporting(true);
+    try {
+      await downloadWithAuth("/export/transactions", "transactions.csv");
+    } catch {
+      notify("Couldn't export your transactions.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const data = summary || EMPTY_SUMMARY;
+  const firstName = user?.name?.split(" ")[0] || "there";
 
   return (
-    <div className="min-h-screen bg-slate-900 text-white">
+    <div className="min-h-screen bg-bg">
       <Navbar />
-      <div className="max-w-6xl mx-auto px-4 py-6">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <div className="mb-6 animate-fade-up">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-text">
+            Good to see you, {firstName}.
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Here's how your money is doing today.
+          </p>
+        </div>
+
         {loading ? (
-          <p className="text-slate-300">Loading dashboard...</p>
+          <DashboardSkeleton />
         ) : (
-          <>
-            <NetWorthCard summary={summary} />
+          <div className="space-y-6 animate-fade-up">
+            <StatCards summary={data} />
 
-            {/* Top forms: Add transaction + Add holding */}
-            <div className="grid md:grid-cols-3 gap-4 mb-6">
-              {/* Add / Edit Transaction */}
-              <div className="bg-slate-800 p-4 rounded-xl md:col-span-2">
-                <div className="flex justify-between mb-3">
-                  <p className="text-sm text-slate-300">
-                    {txForm.id ? "Edit Transaction" : "Add Transaction"}
-                  </p>
-                  <button
-                    onClick={exportCSV}
-                    className="px-3 py-1 text-xs rounded bg-slate-700 hover:bg-slate-600"
-                  >
-                    Export CSV
-                  </button>
-                </div>
-                <form
-                  onSubmit={addTransaction}
-                  className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm"
-                >
-                  <select
-                    name="type"
-                    value={txForm.type}
-                    onChange={handleTxChange}
-                    className="bg-slate-700 px-2 py-1 rounded"
-                  >
-                    <option value="income">Income</option>
-                    <option value="expense">Expense</option>
-                  </select>
-                  <input
-                    name="category"
-                    value={txForm.category}
-                    onChange={handleTxChange}
-                    placeholder="Category"
-                    className="bg-slate-700 px-2 py-1 rounded"
-                  />
-                  <input
-                    name="amount"
-                    value={txForm.amount}
-                    onChange={handleTxChange}
-                    placeholder="Amount"
-                    type="number"
-                    className="bg-slate-700 px-2 py-1 rounded"
-                  />
-                  <input
-                    name="date"
-                    value={txForm.date}
-                    onChange={handleTxChange}
-                    type="date"
-                    className="bg-slate-700 px-2 py-1 rounded"
-                  />
-                  <input
-                    name="note"
-                    value={txForm.note}
-                    onChange={handleTxChange}
-                    placeholder="Note"
-                    className="bg-slate-700 px-2 py-1 rounded md:col-span-2"
-                  />
-                  <button
-                    type="submit"
-                    className="bg-emerald-500 hover:bg-emerald-600 rounded px-2 py-1 md:col-span-1 col-span-2"
-                  >
-                    {txForm.id ? "Update" : "Add"}
-                  </button>
-                </form>
-              </div>
-
-              {/* Add Holding */}
-              <div className="bg-slate-800 p-4 rounded-xl">
-                <p className="text-sm text-slate-300 mb-3">Add Holding</p>
-                <form onSubmit={addHolding} className="space-y-2 text-sm">
-                  <input
-                    name="symbol"
-                    value={holdingForm.symbol}
-                    onChange={handleHoldingChange}
-                    placeholder="Symbol (AAPL / BTC)"
-                    className="bg-slate-700 px-2 py-1 rounded w-full"
-                  />
-                  <select
-                    name="type"
-                    value={holdingForm.type}
-                    onChange={handleHoldingChange}
-                    className="bg-slate-700 px-2 py-1 rounded w-full"
-                  >
-                    <option value="stock">Stock</option>
-                    <option value="crypto">Crypto</option>
-                  </select>
-                  <input
-                    name="quantity"
-                    value={holdingForm.quantity}
-                    onChange={handleHoldingChange}
-                    placeholder="Quantity"
-                    type="number"
-                    className="bg-slate-700 px-2 py-1 rounded w-full"
-                  />
-                  <input
-                    name="avgBuyPrice"
-                    value={holdingForm.avgBuyPrice}
-                    onChange={handleHoldingChange}
-                    placeholder="Avg buy price"
-                    type="number"
-                    className="bg-slate-700 px-2 py-1 rounded w-full"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full bg-indigo-500 hover:bg-indigo-600 rounded px-2 py-1"
-                  >
-                    Add Holding
-                  </button>
-                </form>
-              </div>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <CashFlowChart transactions={data.transactions} />
+              <ExpenseChart expenseByCategory={data.expenseByCategory} />
             </div>
 
-            {/* Charts + Portfolio */}
-            <div className="grid md:grid-cols-2 gap-4">
-              <ExpenseChart expenseByCategory={summary.expenseByCategory} />
-              <PortfolioTable holdings={summary.holdings} />
-            </div>
+            <PortfolioTable
+              holdings={data.holdings}
+              onAdd={() => setHoldingModal(true)}
+              onDelete={deleteHolding}
+              onRefresh={refreshPrices}
+              refreshing={refreshing}
+            />
 
-            {/* Transaction List with Edit/Delete */}
-            <div className="bg-slate-800 p-4 rounded-xl mt-6">
-              <p className="text-sm text-slate-300 mb-3">All Transactions</p>
-
-              {summary.transactions && summary.transactions.length ? (
-                <table className="w-full text-sm text-slate-200">
-                  <thead className="text-xs text-slate-400 border-b border-slate-700">
-                    <tr>
-                      <th className="py-2 text-left">Type</th>
-                      <th className="py-2 text-left">Category</th>
-                      <th className="py-2 text-right">Amount</th>
-                      <th className="py-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.transactions.map((t) => (
-                      <tr
-                        key={t._id}
-                        className="border-b border-slate-700/70"
-                      >
-                        <td className="py-2 capitalize">{t.type}</td>
-                        <td className="py-2">{t.category}</td>
-                        <td className="py-2 text-right">₹ {t.amount}</td>
-                        <td className="py-2 text-right space-x-2">
-                          <button
-                            onClick={() => handleEdit(t)}
-                            className="px-2 py-1 text-xs rounded bg-blue-500 hover:bg-blue-600"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => deleteTransaction(t._id)}
-                            className="px-2 py-1 text-xs rounded bg-red-500 hover:bg-red-600"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="text-slate-500 text-sm">No transactions yet.</p>
-              )}
-            </div>
-          </>
+            <TransactionsTable
+              transactions={data.transactions}
+              onAdd={() => setTxModal({ open: true, initial: null })}
+              onEdit={editTransaction}
+              onDelete={deleteTransaction}
+              onExport={exportCSV}
+              exporting={exporting}
+            />
+          </div>
         )}
-      </div>
+      </main>
+
+      <Modal
+        open={txModal.open}
+        onClose={() => setTxModal({ open: false, initial: null })}
+        title={txModal.initial ? "Edit transaction" : "Add transaction"}
+        subtitle="Record an income or an expense."
+      >
+        <TransactionForm
+          initial={txModal.initial}
+          onSave={saveTransaction}
+          onCancel={() => setTxModal({ open: false, initial: null })}
+          busy={busy}
+        />
+      </Modal>
+
+      <Modal
+        open={holdingModal}
+        onClose={() => setHoldingModal(false)}
+        title="Add holding"
+        subtitle="Track a stock or crypto position."
+      >
+        <HoldingForm
+          onSave={addHolding}
+          onCancel={() => setHoldingModal(false)}
+          busy={busy}
+        />
+      </Modal>
+
+      <Toast toast={toast} onDone={() => setToast(null)} />
     </div>
   );
 }

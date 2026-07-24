@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../context/AuthContext";
+import AuthLayout from "../components/AuthLayout";
 
 export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -15,57 +17,84 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setLoading(true);
     try {
       const { data } = await api.post("/auth/login", form);
       login(data);
       navigate("/");
     } catch (err) {
-      setError(err.response?.data?.message || "Login failed");
+      setError(err.response?.data?.message || "Couldn't sign you in. Try again.");
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-900">
-      <div className="w-full max-w-md bg-slate-800 p-8 rounded-2xl shadow-lg">
-        <h1 className="text-2xl font-semibold text-white mb-6">
-          Personal Finance Dashboard
-        </h1>
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to pick up where your money left off."
+    >
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {error && (
-          <p className="mb-4 text-sm text-red-400 bg-red-950/40 px-3 py-2 rounded">
+          <p className="rounded-xl border border-neg/30 bg-neg/10 px-3.5 py-2.5 text-sm text-neg">
             {error}
           </p>
         )}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="label" htmlFor="email">
+            Email address
+          </label>
           <input
-            className="w-full px-3 py-2 rounded bg-slate-700 text-white outline-none"
-            placeholder="Email"
+            id="email"
+            className="field"
+            placeholder="you@example.com"
             name="email"
             type="email"
+            autoComplete="email"
             value={form.email}
             onChange={handleChange}
+            required
           />
+        </div>
+        <div>
+          <label className="label" htmlFor="password">
+            Password
+          </label>
           <input
-            className="w-full px-3 py-2 rounded bg-slate-700 text-white outline-none"
-            placeholder="Password"
+            id="password"
+            className="field"
+            placeholder="••••••••"
             name="password"
             type="password"
+            autoComplete="current-password"
             value={form.password}
             onChange={handleChange}
+            required
           />
-          <button
-            className="w-full py-2 rounded bg-emerald-500 hover:bg-emerald-600 text-white font-semibold"
-            type="submit"
-          >
-            Login
-          </button>
-        </form>
-        <p className="mt-4 text-sm text-slate-300">
-          Don't have an account?{" "}
-          <Link className="text-emerald-400" to="/register">
-            Register
-          </Link>
-        </p>
-      </div>
-    </div>
+        </div>
+        <button className="btn-primary w-full" type="submit" disabled={loading}>
+          {loading ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+
+      <button
+        type="button"
+        onClick={() =>
+          setForm({ email: "admin@ledger.app", password: "admin12345" })
+        }
+        className="mt-3 w-full rounded-xl border border-dashed border-border bg-surface-2/50 px-3.5 py-2.5 text-xs text-muted transition-colors hover:text-text"
+      >
+        Use the demo admin account
+        <span className="ml-1 font-medium text-brand">
+          admin@ledger.app / admin12345
+        </span>
+      </button>
+      <p className="mt-6 text-center text-sm text-muted">
+        New here?{" "}
+        <Link className="font-semibold text-brand hover:underline" to="/register">
+          Create an account
+        </Link>
+      </p>
+    </AuthLayout>
   );
 }
